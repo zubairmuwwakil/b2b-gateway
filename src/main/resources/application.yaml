@@ -1,0 +1,35 @@
+spring:
+  application:
+    name: b2b-gateway
+  # Defaults point at a local Postgres; Kubernetes overrides these with env vars
+  # (SPRING_DATASOURCE_URL / _USERNAME / _PASSWORD) from a Secret.
+  datasource:
+    url: jdbc:postgresql://localhost:5432/b2b
+    username: b2b
+    password: b2b
+  flyway:
+    # Migrations are the only way the schema changes. Never edit one that has shipped.
+    locations: classpath:db/migration
+  threads:
+    virtual:
+      enabled: true
+
+server:
+  port: 8080
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true       # /actuator/health/liveness and /readiness for Kubernetes
+      show-details: never
+  health:
+    readinessstate:
+      enabled: true
+    livenessstate:
+      enabled: true
