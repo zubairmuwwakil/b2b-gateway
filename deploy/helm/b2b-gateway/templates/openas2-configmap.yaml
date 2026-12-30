@@ -48,7 +48,8 @@ data:
         <partnership name="{{ .name }}-to-{{ $self.name }}">
             <sender name="{{ .name }}"/>
             <receiver name="{{ $self.name }}"/>
-            <attribute name="store_received_file_to" value="$properties.storageBaseDir$/inbox/$msg.sender.as2_id$/$rand.shortUUID$-$msg.content-disposition.filename$"/>
+            <!-- Never use the partner's filename in this path: they control it, so "../" could escape the inbox. -->
+            <attribute name="store_received_file_to" value="$properties.storageBaseDir$/inbox/$msg.sender.as2_id$/$date.yyyyMMddHHmmss$-$rand.shortUUID$.edi"/>
             <attribute name="reject_unsigned_messages" value="true"/>
         </partnership>
     {{- end }}
