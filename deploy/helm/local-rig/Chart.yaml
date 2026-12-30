@@ -1,0 +1,9 @@
+apiVersion: v2
+name: local-rig
+description: >-
+  Local-only stand-ins for everything around the gateway: Postgres, an SFTP
+  server playing SAP, and a fake Apple (its own OpenAS2 + a bot that answers
+  every 850 with a 997). Never deployed to a real cluster.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

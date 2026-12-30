@@ -1,0 +1,55 @@
+# Stand-in for SAP's SFTP drop: SAP writes IDocs to /outbound and reads ours from /inbound.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sap-sftp
+  labels: { app: sap-sftp }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: sap-sftp } }
+  template:
+    metadata:
+      labels: { app: sap-sftp }
+    spec:
+      initContainers:
+        # The image reads its user list from a JSON file; build it from the Secret.
+        - name: config
+          image: {{ .Values.fakeApple.responderImage }}
+          command:
+            - python
+            - -c
+            - |
+              import json, os
+              cfg = {"Global": {"Chroot": {"Directory": "%h", "StartPath": "sftp"}, "Directories": ["sftp"]},
+                     "Users": [{"Username": os.environ["SFTP_USER"], "Password": os.environ["SFTP_PASS"],
+                                "UID": 1001, "GID": 1001,
+                                "Directories": ["sftp/outbound", "sftp/inbound"]}]}
+              json.dump(cfg, open("/config/sftp.json", "w"))
+          env:
+            - name: SFTP_USER
+              valueFrom: { secretKeyRef: { name: sap-sftp-credentials, key: username } }
+            - name: SFTP_PASS
+              valueFrom: { secretKeyRef: { name: sap-sftp-credentials, key: password } }
+          volumeMounts: [{ name: config, mountPath: /config }]
+      containers:
+        - name: sftp
+          image: {{ .Values.sapSftp.image }}
+          ports: [{ name: ssh, containerPort: 22 }]
+          readinessProbe:
+            tcpSocket: { port: ssh }
+            periodSeconds: 3
+          volumeMounts:
+            - { name: config, mountPath: /app/config/sftp.json, subPath: sftp.json }
+      volumes:
+        - { name: config, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sap-sftp
+spec:
+  type: NodePort
+  selector: { app: sap-sftp }
+  ports:
+    - { name: ssh, port: 22, targetPort: ssh, nodePort: {{ .Values.sapSftp.nodePort }} }

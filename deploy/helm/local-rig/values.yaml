@@ -1,0 +1,34 @@
+# Same OpenShift-like identity as the gateway: random high UID, group 0.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000680000
+  runAsGroup: 0
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+
+postgres:
+  image: postgres:18
+  database: b2b
+  username: b2b
+  nodePort: 30432          # -> localhost:15432
+
+sapSftp:
+  # Runs as root (sshd needs it to chroot). Local stand-in only; SAP's real SFTP is not ours.
+  image: emberstack/sftp:build-5.1.72
+  username: sap
+  nodePort: 30022          # -> localhost:2222
+
+fakeApple:
+  openas2Image: b2b/openas2:4.15.0
+  responderImage: python:3.14-slim
+  keystoreSecret: apple-as2-keystore
+  self:      { name: APPLE, as2Id: APPLE, x509Alias: apple }
+  partner:   { name: TELUS, as2Id: TELUS, x509Alias: telus, url: "http://b2b-gateway:10080" }
+  # How the bot answers. Per-file overrides by PO number (BEG03):
+  #   starts with REJECT -> 997 rejects it (AK5*R)     starts with NOACK -> no 997 at all
+  ackDelaySeconds: 2

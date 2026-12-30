@@ -1,0 +1,29 @@
+{{- if .Values.ingress.enabled }}
+# Plain Kubernetes Ingress (no OpenShift Route): OpenShift's router serves Ingress objects too.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "gw.name" . }}
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  rules:
+    {{- with .Values.ingress.host }}
+    - host: {{ . }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: {{ include "gw.name" $ }}, port: { name: http } } }
+    {{- end }}
+    {{- with .Values.ingress.as2Host }}
+    - host: {{ . }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: {{ include "gw.name" $ }}, port: { name: as2 } } }
+    {{- end }}
+{{- end }}

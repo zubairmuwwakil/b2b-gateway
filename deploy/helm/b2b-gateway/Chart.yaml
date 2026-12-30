@@ -1,0 +1,9 @@
+apiVersion: v2
+name: b2b-gateway
+description: >-
+  The gateway (Spring Boot + Camel) with TELUS's OpenAS2 server as a sidecar.
+  This is the chart that ships to OpenShift: only Deployment, Service,
+  ConfigMap, Secret and (optional) Ingress objects.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

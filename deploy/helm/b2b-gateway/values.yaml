@@ -1,0 +1,67 @@
+# Defaults are production-shaped (OpenShift). values-local.yaml adapts them to kind.
+
+image:
+  repository: b2b-gateway
+  tag: dev
+  pullPolicy: IfNotPresent
+
+# Keep at 1 while OpenAS2 runs as a sidecar: one AS2 endpoint, one spool directory.
+replicaCount: 1
+
+database:
+  url: jdbc:postgresql://postgres:5432/b2b
+  # Secret with keys "username" and "password". Not created by this chart.
+  existingSecret: postgres-credentials
+
+service:
+  type: ClusterIP
+  httpPort: 8080      # dashboard + health
+  as2Port: 10080      # partners POST AS2 messages here
+  # Only used when type is NodePort (local kind rig).
+  nodePorts: {}
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""            # e.g. b2b-gateway.apps.example.com (dashboard)
+  as2Host: ""         # e.g. as2.example.com (partners' AS2 endpoint)
+
+resources:
+  requests: { cpu: 100m, memory: 512Mi }
+  limits:   { memory: 1Gi }
+
+# Pod-level security. Do NOT set runAsUser here for OpenShift: the platform assigns one.
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+
+openas2:
+  image:
+    repository: b2b/openas2
+    tag: 4.15.0
+    pullPolicy: IfNotPresent
+  # Secret with keys "as2_certs.p12" (our key + partner certs) and "password".
+  keystoreSecret: telus-as2-keystore
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits:   { memory: 512Mi }
+  # Our own AS2 identity.
+  self:
+    name: TELUS
+    as2Id: TELUS
+    x509Alias: telus
+    mdnEmail: edi@telus.example
+  # One entry per trading partner. Adding a vendor = adding an entry here + their cert.
+  partners:
+    - name: APPLE
+      as2Id: APPLE
+      x509Alias: apple
+      url: http://fake-apple:10080
+      sign: SHA-256
+      encrypt: aes256

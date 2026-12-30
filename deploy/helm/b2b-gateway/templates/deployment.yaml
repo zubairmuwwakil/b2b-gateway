@@ -1,0 +1,91 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "gw.name" . }}
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  # Recreate, not rolling: two pods must never poll the same AS2 spool at once.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {{- include "gw.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "gw.labels" . | nindent 8 }}
+      annotations:
+        checksum/openas2-config: {{ include (print $.Template.BasePath "/openas2-configmap.yaml") . | sha256sum }}
+    spec:
+      securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        # ---- the gateway ----------------------------------------------------
+        - name: gateway
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - { name: http, containerPort: 8080 }
+          env:
+            - name: SPRING_DATASOURCE_URL
+              value: {{ .Values.database.url | quote }}
+            - name: SPRING_DATASOURCE_USERNAME
+              valueFrom: { secretKeyRef: { name: {{ .Values.database.existingSecret }}, key: username } }
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.database.existingSecret }}, key: password } }
+            - name: B2B_AS2_SPOOL_DIR
+              value: /var/spool/as2
+          volumeMounts:
+            - { name: as2-spool, mountPath: /var/spool/as2 }
+            - { name: tmp, mountPath: /tmp }
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 5
+            failureThreshold: 36       # up to 3 minutes to start
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: http }
+            periodSeconds: 5
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+            readOnlyRootFilesystem: true
+
+        # ---- OpenAS2 (separate GPLv3 program; talks to the gateway only via files) ----
+        - name: openas2
+          image: "{{ .Values.openas2.image.repository }}:{{ .Values.openas2.image.tag }}"
+          imagePullPolicy: {{ .Values.openas2.image.pullPolicy }}
+          ports:
+            - { name: as2, containerPort: 10080 }
+          env:
+            - name: OPENAS2_PROPERTIES_FILE
+              value: /etc/openas2/config/openas2.properties
+            - name: AS2_KEYSTORE_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.openas2.keystoreSecret }}, key: password } }
+          volumeMounts:
+            - { name: as2-spool, mountPath: /opt/openas2/data }
+            - { name: openas2-config, mountPath: /etc/openas2/config, readOnly: true }
+            - { name: openas2-keystore, mountPath: /etc/openas2/keystore, readOnly: true }
+          startupProbe:
+            tcpSocket: { port: as2 }
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            tcpSocket: { port: as2 }
+            periodSeconds: 10
+          resources: {{- toYaml .Values.openas2.resources | nindent 12 }}
+          securityContext: {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+
+      volumes:
+        # Shared hand-off folder between the gateway and OpenAS2. emptyDir is fine: the
+        # gateway keeps the original of every file in Postgres, so a lost spool is re-sendable.
+        - name: as2-spool
+          emptyDir: { sizeLimit: 2Gi }
+        - name: tmp
+          emptyDir: { sizeLimit: 256Mi }
+        - name: openas2-config
+          configMap: { name: {{ include "gw.name" . }}-openas2 }
+        - name: openas2-keystore
+          secret:
+            secretName: {{ .Values.openas2.keystoreSecret }}
+            items: [{ key: as2_certs.p12, path: as2_certs.p12 }]

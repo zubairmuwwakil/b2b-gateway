@@ -1,0 +1,14 @@
+# Overrides for the local kind rig (make up).
+
+service:
+  type: NodePort
+  nodePorts:
+    http: 30080   # -> http://localhost:8080 via deploy/kind/cluster.yaml
+
+# Simulate OpenShift: a random high UID in group 0, shared by both containers.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000680000
+  runAsGroup: 0
+  seccompProfile:
+    type: RuntimeDefault

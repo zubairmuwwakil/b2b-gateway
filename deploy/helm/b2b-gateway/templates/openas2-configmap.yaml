@@ -1,0 +1,55 @@
+{{- $self := .Values.openas2.self -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "gw.name" . }}-openas2
+  labels: {{- include "gw.labels" . | nindent 4 }}
+data:
+  # Overrides for OpenAS2's built-in config.xml. $ENV{...} is read from the container env.
+  openas2.properties: |
+    as2_keystore=/etc/openas2/keystore/as2_certs.p12
+    as2_keystore_password=$ENV{AS2_KEYSTORE_PASSWORD}
+    partnership_file=/etc/openas2/config/partnerships.xml
+    # Don't expose OpenAS2's embedded H2 database over TCP.
+    msg_tracking.tcp_server_start=false
+
+  # Layout on the shared spool volume (gateway sees it at /var/spool/as2):
+  #   outbox/<PARTNER>/          gateway drops X12 here; OpenAS2 sends it, then deletes it
+  #   outbox/error/...           files OpenAS2 gave up on
+  #   inbox/<PARTNER>/           X12 received from the partner (e.g. their 997)
+  #   <US>-<PARTNER>/mdn/<date>/ MDN receipts for what we sent
+  partnerships.xml: |
+    <partnerships>
+        <partner name="{{ $self.name }}" as2_id="{{ $self.as2Id }}" x509_alias="{{ $self.x509Alias }}" email="{{ $self.mdnEmail }}"/>
+    {{- range .Values.openas2.partners }}
+        <partner name="{{ .name }}" as2_id="{{ .as2Id }}" x509_alias="{{ .x509Alias }}"/>
+    {{- end }}
+    {{- range .Values.openas2.partners }}
+
+        <!-- Outbound: {{ $self.name }} -> {{ .name }} -->
+        <partnership name="{{ $self.name }}-to-{{ .name }}">
+            <sender name="{{ $self.name }}"/>
+            <receiver name="{{ .name }}"/>
+            <pollerConfig enabled="true"/>
+            <attribute name="protocol" value="as2"/>
+            <attribute name="as2_url" value="{{ .url }}"/>
+            <attribute name="subject" value="$attributes.filename$"/>
+            <attribute name="content_transfer_encoding" value="binary"/>
+            <attribute name="compression_type" value="ZLIB"/>
+            <attribute name="sign" value="{{ .sign }}"/>
+            <attribute name="encrypt" value="{{ .encrypt }}"/>
+            <!-- Synchronous, signed MDN: the receipt comes back on the same HTTP call. -->
+            <attribute name="as2_mdn_to" value="{{ $self.mdnEmail }}"/>
+            <attribute name="as2_mdn_options" value="signed-receipt-protocol=optional, pkcs7-signature; signed-receipt-micalg=optional, $attribute.sign$"/>
+            <attribute name="resend_max_retries" value="3"/>
+        </partnership>
+
+        <!-- Inbound: {{ .name }} -> {{ $self.name }} (their 997s and documents) -->
+        <partnership name="{{ .name }}-to-{{ $self.name }}">
+            <sender name="{{ .name }}"/>
+            <receiver name="{{ $self.name }}"/>
+            <attribute name="store_received_file_to" value="$properties.storageBaseDir$/inbox/$msg.sender.as2_id$/$rand.shortUUID$-$msg.content-disposition.filename$"/>
+            <attribute name="reject_unsigned_messages" value="true"/>
+        </partnership>
+    {{- end }}
+    </partnerships>
